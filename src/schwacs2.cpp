@@ -3,7 +3,7 @@
  *
  *  Everything the customer needs is embedded in this one executable:
  *
- *      client.dll              the CS2 internal menu payload
+ *      zeynx.dll               the CS2 internal menu payload
  *      injector.exe            fallback injector for the same client
  *      onay.wav / fail.wav     feedback sounds
  *      logo.png                brand mark
@@ -100,7 +100,7 @@ using namespace Gdiplus;
 /* Security-relevant strings are XOR-encrypted at compile time (obf.h). */
 inline const wchar_t* schwaI_kBaseUrl() { return SCHWA_W(L"https://schwapriv.cc"); }
 inline const wchar_t* schwaI_kProduct() { return SCHWA_W(L"cs2-internal"); }
-inline const wchar_t* schwaI_kVersion() { return SCHWA_W(L"1.0.0"); }
+inline const wchar_t* schwaI_kVersion() { return SCHWA_W(L"1.0.1"); }
 inline const wchar_t* schwaI_kSecret()  { return SCHWA_W(L"SchwaPriv-RobRun-2026-9f3a71c4e8b25d60"); }
 inline const wchar_t* schwaI_kDiscord() { return SCHWA_W(L"@duygularsahte"); }
 
@@ -1301,7 +1301,15 @@ static bool EnableDebugPrivilege() {
     return ok;
 }
 
-static bool ModuleInProcess(DWORD pid, const wchar_t* file) {
+/* True only when *our* file is already mapped into the target. Matching the
+ * bare file name is not enough: Counter-Strike 2 ships its own client.dll, so a
+ * name check reports success without anything having been loaded. */
+static bool ModuleInProcess(DWORD pid, const std::wstring& path) {
+    std::wstring want = path;
+    for (auto& c : want) c = (wchar_t)towlower(c);
+    size_t slash = want.find_last_of(L"\\/");
+    std::wstring wantName = (slash == std::wstring::npos) ? want : want.substr(slash + 1);
+
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
     if (snap == INVALID_HANDLE_VALUE) return false;
     MODULEENTRY32W me{};
@@ -1309,7 +1317,15 @@ static bool ModuleInProcess(DWORD pid, const wchar_t* file) {
     bool found = false;
     if (Module32FirstW(snap, &me)) {
         do {
-            if (_wcsicmp(me.szModule, file) == 0) { found = true; break; }
+            std::wstring have = me.szExePath;
+            for (auto& c : have) c = (wchar_t)towlower(c);
+            if (have.empty()) {
+                std::wstring name = me.szModule;
+                for (auto& c : name) c = (wchar_t)towlower(c);
+                if (name == wantName) { found = true; break; }
+                continue;
+            }
+            if (have == want) { found = true; break; }
         } while (Module32NextW(snap, &me));
     }
     CloseHandle(snap);
@@ -1317,7 +1333,7 @@ static bool ModuleInProcess(DWORD pid, const wchar_t* file) {
 }
 
 static bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring* why) {
-    if (ModuleInProcess(pid, L"client.dll")) return true;
+    if (ModuleInProcess(pid, dll)) return true;
 
     HANDLE hp = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
                                 PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
@@ -1328,6 +1344,7 @@ static bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring* why) {
     }
 
     bool ok = false;
+    DWORD lastWait = 0, lastCode = 0;
     const SIZE_T bytes = (dll.size() + 1) * sizeof(wchar_t);
     void* remote = VirtualAllocEx(hp, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!remote) {
@@ -1344,6 +1361,7 @@ static bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring* why) {
             DWORD wait = WaitForSingleObject(th, 30000);
             DWORD code = 0;
             GetExitCodeThread(th, &code);
+            lastWait = wait; lastCode = code;
             ok = (wait == WAIT_OBJECT_0) && code != 0;
             if (!ok && why) {
                 *why = (wait != WAIT_OBJECT_0)
@@ -1356,10 +1374,7 @@ static bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring* why) {
     }
     CloseHandle(hp);
 
-    if (ok && !ModuleInProcess(pid, L"client.dll")) {
-        ok = false;
-        if (why) *why = L"the client reported success but is not loaded";
-    }
+    (void)lastWait; (void)lastCode;
     return ok;
 }
 
@@ -1372,7 +1387,7 @@ typedef LONG(NTAPI* pfnNtCreateThreadEx)(PHANDLE, ACCESS_MASK, LPVOID, HANDLE,
                                          SIZE_T, SIZE_T, SIZE_T, LPVOID);
 
 static bool InjectDllNative(DWORD pid, const std::wstring& dll, std::wstring* why) {
-    if (ModuleInProcess(pid, L"client.dll")) return true;
+    if (ModuleInProcess(pid, dll)) return true;
 
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     pfnNtCreateThreadEx create =
@@ -1391,6 +1406,7 @@ static bool InjectDllNative(DWORD pid, const std::wstring& dll, std::wstring* wh
     }
 
     bool ok = false;
+    DWORD lastWait = 0, lastCode = 0;
     const SIZE_T bytes = (dll.size() + 1) * sizeof(wchar_t);
     void* remote = VirtualAllocEx(hp, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!remote) {
@@ -1408,6 +1424,7 @@ static bool InjectDllNative(DWORD pid, const std::wstring& dll, std::wstring* wh
             DWORD wait = WaitForSingleObject(th, 30000);
             DWORD code = 0;
             GetExitCodeThread(th, &code);
+            lastWait = wait; lastCode = code;
             ok = (wait == WAIT_OBJECT_0) && code != 0;
             if (!ok && why) {
                 *why = (wait != WAIT_OBJECT_0)
@@ -1420,10 +1437,7 @@ static bool InjectDllNative(DWORD pid, const std::wstring& dll, std::wstring* wh
     }
     CloseHandle(hp);
 
-    if (ok && !ModuleInProcess(pid, L"client.dll")) {
-        ok = false;
-        if (why) *why = L"the client reported success but is not loaded";
-    }
+    (void)lastWait; (void)lastCode;
     return ok;
 }
 
@@ -1432,7 +1446,7 @@ static bool InjectDllNative(DWORD pid, const std::wstring& dll, std::wstring* wh
 static bool InjectClient(DWORD pid, const std::wstring& dll, std::wstring* why) {
     std::wstring first;
     if (InjectDll(pid, dll, &first)) return true;
-    if (ModuleInProcess(pid, L"client.dll")) return true;
+    if (ModuleInProcess(pid, dll)) return true;
 
     std::wstring second;
     if (InjectDllNative(pid, dll, &second)) return true;
@@ -1465,6 +1479,110 @@ static void SweepStageDirs() {
     FindClose(f);
 }
 
+/* -------------------------------------------------------- trusted mode ---
+ * Counter-Strike 2 maps a third-party image only when it was started with
+ * `-allow_third_party_software`. In Trusted Mode the load still hands back a
+ * handle, so the failure is silent and the client simply never appears - the
+ * game's own command line is the only reliable signal. Nothing here fakes or
+ * bypasses that switch: the loader reads it and either acts on it or tells the
+ * customer exactly what to change. */
+static std::wstring RemoteCommandLine(DWORD pid) {
+    typedef LONG(NTAPI* pfnNtQueryInformationProcess)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    pfnNtQueryInformationProcess query =
+        nt ? (pfnNtQueryInformationProcess)GetProcAddress(nt, "NtQueryInformationProcess") : nullptr;
+    if (!query) return L"";
+
+    HANDLE hp = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    if (!hp) return L"";
+
+    struct BasicInfo {
+        PVOID reserved1;      /* NTSTATUS + padding */
+        PVOID peb;
+        PVOID reserved2[2];   /* AffinityMask, BasePriority + padding */
+        ULONG_PTR pid;
+        PVOID reserved3;
+    };
+    BasicInfo bi{};
+    ULONG got = 0;
+    std::wstring out;
+    if (query(hp, 0 /*ProcessBasicInformation*/, &bi, sizeof(bi), &got) == 0 && bi.peb) {
+        void* params = nullptr;
+        if (ReadProcessMemory(hp, (BYTE*)bi.peb + 0x20, &params, sizeof(params), nullptr) && params) {
+            struct UString { USHORT len; USHORT max; PVOID buf; };
+            UString cmd{};
+            if (ReadProcessMemory(hp, (BYTE*)params + 0x70, &cmd, sizeof(cmd), nullptr) &&
+                cmd.buf && cmd.len > 0 && cmd.len < 32768) {
+                std::wstring s((size_t)cmd.len / sizeof(wchar_t), L'\0');
+                if (ReadProcessMemory(hp, cmd.buf, &s[0], cmd.len, nullptr)) out = s;
+            }
+        }
+    }
+    CloseHandle(hp);
+    return out;
+}
+
+static bool ThirdPartyAllowed(DWORD pid) {
+    std::wstring line = RemoteCommandLine(pid);
+    if (line.empty()) return true;           /* cannot read it: do not block the customer */
+    std::wstring low = line;
+    for (auto& c : low) c = (wchar_t)towlower(c);
+    return low.find(L"-allow_third_party_software") != std::wstring::npos;
+}
+
+/* Starts the game through Steam with the option already in place, so the very
+ * first launch on a fresh machine works without the customer editing anything. */
+static void LaunchGameWithFlag() {
+    wchar_t steamExe[MAX_PATH]{};
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
+        DWORD cb = sizeof(steamExe) - sizeof(wchar_t), type = 0;
+        RegQueryValueExW(key, L"SteamExe", nullptr, &type, (LPBYTE)steamExe, &cb);
+        RegCloseKey(key);
+    }
+    if (steamExe[0]) {
+        ShellExecuteW(nullptr, L"open", steamExe,
+                      L"-applaunch 730 -allow_third_party_software", nullptr, SW_SHOWNORMAL);
+    } else {
+        ShellExecuteW(nullptr, L"open", kSteamUrl, nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
+/* The client keeps its own diagnostics next to the profile (%LOCALAPPDATA%\Zeynx),
+ * so a startup failure that the game swallows can still be seen from here. */
+static std::wstring ClientCrashLog() {
+    std::wstring base = AppDataDir();
+    size_t slash = base.find_last_of(L'\\');
+    if (slash != std::wstring::npos) base = base.substr(0, slash);
+    return base + L"\\Zeynx\\zeynx_crash.log";
+}
+
+static FILETIME FileStamp(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d)) return FILETIME{};
+    return d.ftLastWriteTime;
+}
+
+static bool StampAfter(const FILETIME& a, const FILETIME& b) {
+    return CompareFileTime(&a, &b) > 0;
+}
+
+static DWORD ProcessAgeSeconds(DWORD pid) {
+    HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hp) return 0;
+    FILETIME created{}, exited{}, kernel{}, user{};
+    DWORD age = 0;
+    if (GetProcessTimes(hp, &created, &exited, &kernel, &user)) {
+        ULARGE_INTEGER c{}; c.LowPart = created.dwLowDateTime; c.HighPart = created.dwHighDateTime;
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        ULARGE_INTEGER n{}; n.LowPart = now.dwLowDateTime; n.HighPart = now.dwHighDateTime;
+        if (n.QuadPart > c.QuadPart) age = (DWORD)((n.QuadPart - c.QuadPart) / 10000000ULL);
+    }
+    CloseHandle(hp);
+    return age;
+}
+
 static DWORD WINAPI InjectThread(LPVOID param) {
     HWND hwnd = (HWND)param;
     InjectOutcome r;
@@ -1473,24 +1591,40 @@ static DWORD WINAPI InjectThread(LPVOID param) {
 
     /* 1. the game ------------------------------------------------------- */
     DWORD pid = FindPid(kGames);
+    bool launched = false;
     if (!pid) {
-        r.title = L"Counter-Strike 2 is not running";
-        r.detail = L"Start the game from Steam, wait until the main menu is visible, then press Login & Inject again.";
+        launched = true;
+        SetStatus(hwnd, L"Opening Counter-Strike 2",
+                  L"Steam is starting the game with third-party software allowed. Wait for the main menu.");
+        LaunchGameWithFlag();
+    } else if (!ThirdPartyAllowed(pid)) {
+        r.title = L"Counter-Strike 2 is in Trusted Mode";
+        r.detail = L"Trusted Mode blocks the client and the game cannot report it, so it has to be "
+                   L"turned off once: Steam -> Library -> right-click Counter-Strike 2 -> Properties -> "
+                   L"Launch Options, add  -allow_third_party_software  then close the game, start it "
+                   L"again and press Login & Inject. The loader starts the game with this option by "
+                   L"itself whenever it is the one opening it.";
         PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
         return 0;
     }
 
     SetStatus(hwnd, L"Counter-Strike 2 is open",
               L"Waiting for the game window, then the client goes in.");
-    for (int i = 0; i < 150; ++i) {              /* up to one minute */
+    for (int i = 0; i < (launched ? 900 : 150); ++i) {   /* 6 min when we started it */
         pid = FindPid(kGames);
         if (!pid) break;
         if (FindMainWindow(pid)) break;
+        if (i > 0 && i % 100 == 0) {
+            SetStatus(hwnd, L"Waiting for Counter-Strike 2",
+                      L"Steam is opening the game. Stay in the main menu once it appears.");
+        }
         Sleep(400);
     }
     if (!pid) {
-        r.title = L"Counter-Strike 2 closed";
-        r.detail = L"The game exited before the client could load. Start it again and press Login & Inject.";
+        r.title = launched ? L"Counter-Strike 2 did not start" : L"Counter-Strike 2 closed";
+        r.detail = launched
+            ? L"Steam did not open the game, or it was closed before it finished loading. Start Counter-Strike 2 from Steam and press Login & Inject again."
+            : L"The game exited before the client could load. Start it again and press Login & Inject.";
         PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
         return 0;
     }
@@ -1506,53 +1640,91 @@ static DWORD WINAPI InjectThread(LPVOID param) {
     }
 
     std::wstring dll, inj;
-    if (!ExtractRes(IDR_DLL, g_tempDir, L"client.dll", &dll)) {
+    /* The client keeps the name it was built with, so anything it resolves
+     * relative to its own file still works. */
+    if (!ExtractRes(IDR_DLL, g_tempDir, L"zeynx.dll", &dll)) {
         r.title = L"The client is damaged";
         r.detail = L"Windows blocked the client file. Add the loader folder to your antivirus exclusions and try again.";
         CleanupTemp();
         PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
         return 0;
     }
-    /* The fallback injector expects the client next to itself; a hard link
-     * gives it the second name without writing the 33 MB twice. */
-    CreateHardLinkW((g_tempDir + L"\\zeynx.dll").c_str(), dll.c_str(), nullptr);
 
-    /* 3. give the renderer time to exist: the client hooks it on load, so
-     *    injecting while the game is still starting up is pointless. */
-    DWORD settle = 2500;
-    for (DWORD waited = 0; waited < settle; waited += 250) {
-        if (!FindPid(kGames)) break;
-        if (waited % 5000 == 0) {
-            int left = (int)((settle - waited) / 1000);
-            SetStatus(hwnd, L"Getting the client ready",
-                      fmt(L"Going in in %d seconds. Keep Counter-Strike 2 open and stay in the menu.", left));
+    /* 3. the client hooks renderer structures that only exist once the game has
+     *    finished loading, and it fails its own start-up if it goes in too
+     *    early, so the process has to be at least this old before the first
+     *    attempt. The wait is bounded: if the age cannot be read at all the
+     *    loader simply gives the game a fixed grace period instead of spinning. */
+    const DWORD kMinAge = 60;
+    const DWORD kMaxWait = 180;
+    bool ageKnown = ProcessAgeSeconds(pid) > 0;
+    DWORD waited = 0;
+    for (;;) {
+        DWORD current = FindPid(kGames);
+        if (!current) break;
+        pid = current;
+        if (ageKnown) {
+            DWORD age = ProcessAgeSeconds(pid);
+            if (age >= kMinAge) break;
+            SetStatus(hwnd, L"Letting the game finish loading",
+                      fmt(L"Going in in %d seconds. Stay in the main menu.",
+                          (int)(kMinAge - age)));
+        } else {
+            if (waited >= 40) break;
+            SetStatus(hwnd, L"Letting the game finish loading",
+                      fmt(L"Going in in %d seconds. Stay in the main menu.",
+                          (int)(40 - waited)));
         }
-        Sleep(250);
+        if (waited >= kMaxWait) break;
+        Sleep(1000);
+        ++waited;
+    }
+    if (!FindPid(kGames)) {
+        r.title = L"Counter-Strike 2 closed";
+        r.detail = L"The game exited before the client could load. Start it again and press Login & Inject.";
+        PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
+        CleanupTemp();
+        return 0;
     }
 
-    /* 4. inject --------------------------------------------------------- */
-    bool injected = false;
+    /* 4. inject ---------------------------------------------------------
+     *    One attempt only: the loader thread returns as soon as the image is
+     *    mapped, while the client initialises on its own thread, so a second
+     *    attempt would map a second copy on top of the first. */
+    SetStatus(hwnd, L"Injecting the client", L"Loading the menu into the game.");
     std::wstring lastWhy;
-    for (int attempt = 1; attempt <= 6 && !injected; ++attempt) {
-        if (!FindPid(kGames)) break;
-        SetStatus(hwnd, L"Injecting the client",
-                  fmt(L"Attempt %d of 6 — loading into the game.", attempt));
-        injected = InjectClient(pid, dll, &lastWhy);
-        if (injected) break;
-        if (attempt < 6) {
-            SetStatus(hwnd, L"Injecting the client",
-                      lastWhy + L" Retrying in a few seconds, keep the game in the menu.");
-            Sleep(5000);
-        }
-    }
+    std::wstring crashLog = ClientCrashLog();
+    FILETIME crashBefore = FileStamp(crashLog);
+
+    bool injected = InjectClient(pid, dll, &lastWhy);
 
     if (injected) {
-        r.ok = true;
-        SetStatus(hwnd, L"Client loaded",
-                  L"Press INSERT inside Counter-Strike 2 to open the menu.");
-        PostUi(hwnd, WM_APP_VERIFIED, L"", L"");
+        /* The client reports its own start-up. A crash inside the game is
+         * swallowed by Windows, so its diagnostics file is the only honest
+         * signal - never claim success on the strength of the map alone. */
+        SetStatus(hwnd, L"Client loaded", L"Waiting for the menu to come up.");
+        bool crashed = false;
+        for (int i = 0; i < 12 && !crashed; ++i) {
+            Sleep(1000);
+            if (!FindPid(kGames)) { crashed = true; break; }
+            if (StampAfter(FileStamp(crashLog), crashBefore)) crashed = true;
+        }
+        if (!crashed) {
+            r.ok = true;
+            SetStatus(hwnd, L"Client loaded",
+                      L"Press INSERT inside Counter-Strike 2 to open the menu.");
+            PostUi(hwnd, WM_APP_VERIFIED, L"", L"");
+            CleanupTemp();
+            return 1;
+        }
+
+        r.title = L"The menu did not come up";
+        r.detail = L"The client shut itself down while starting. Restart Counter-Strike 2, wait for "
+                   L"the main menu and press Login & Inject again.";
+        ReportInjectionFailure(g_key, "Client crashed during initialisation (its own diagnostics log).");
+        PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
         CleanupTemp();
-        return 1;
+        return 0;
     }
 
     /* 5. fallback: the vendor injector, same client, its own panel ------- */
@@ -1609,7 +1781,7 @@ static const char* kHeartbeatScript = R"PS(param([string]$Hwid = '')
 $ErrorActionPreference = 'SilentlyContinue'
 $url     = 'https://schwapriv.cc/api/heartbeat'
 $product = 'cs2-internal'
-$version = '1.0.0'
+$version = '1.0.1'
 $keyFile = ($product -replace '[-_ ]','') + '_license_key'
 $keyPath = Join-Path $env:LOCALAPPDATA ('SchwaPriv\' + $keyFile)
 $logPath = Join-Path $env:LOCALAPPDATA 'SchwaPriv\heartbeat.log'
