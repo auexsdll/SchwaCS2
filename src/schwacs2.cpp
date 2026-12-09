@@ -1363,6 +1363,84 @@ static bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring* why) {
     return ok;
 }
 
+/* Second route, same goal: some titles block `CreateRemoteThread` with a
+ * user-mode hook while the native service underneath is untouched, so the
+ * thread is created through ntdll instead. Every step is checked and nothing is
+ * assumed about the result, exactly like the first route. */
+typedef LONG(NTAPI* pfnNtCreateThreadEx)(PHANDLE, ACCESS_MASK, LPVOID, HANDLE,
+                                         LPTHREAD_START_ROUTINE, LPVOID, ULONG,
+                                         SIZE_T, SIZE_T, SIZE_T, LPVOID);
+
+static bool InjectDllNative(DWORD pid, const std::wstring& dll, std::wstring* why) {
+    if (ModuleInProcess(pid, L"client.dll")) return true;
+
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    pfnNtCreateThreadEx create =
+        nt ? (pfnNtCreateThreadEx)GetProcAddress(nt, "NtCreateThreadEx") : nullptr;
+    if (!create) {
+        if (why) *why = L"the native thread service is unavailable";
+        return false;
+    }
+
+    HANDLE hp = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
+                                PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
+                            FALSE, pid);
+    if (!hp) {
+        if (why) *why = fmt(L"the game refused access (error %lu)", GetLastError());
+        return false;
+    }
+
+    bool ok = false;
+    const SIZE_T bytes = (dll.size() + 1) * sizeof(wchar_t);
+    void* remote = VirtualAllocEx(hp, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!remote) {
+        if (why) *why = fmt(L"could not allocate memory in the game (error %lu)", GetLastError());
+    } else if (!WriteProcessMemory(hp, remote, dll.c_str(), bytes, nullptr)) {
+        if (why) *why = fmt(L"could not write into the game (error %lu)", GetLastError());
+    } else {
+        HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+        auto loadLib = (LPTHREAD_START_ROUTINE)GetProcAddress(k32, "LoadLibraryW");
+        HANDLE th = nullptr;
+        LONG st = create(&th, THREAD_ALL_ACCESS, nullptr, hp, loadLib, remote, 0, 0, 0, 0, nullptr);
+        if (st < 0 || !th) {
+            if (why) *why = fmt(L"the game refused the loader thread (0x%08X)", (unsigned)st);
+        } else {
+            DWORD wait = WaitForSingleObject(th, 30000);
+            DWORD code = 0;
+            GetExitCodeThread(th, &code);
+            ok = (wait == WAIT_OBJECT_0) && code != 0;
+            if (!ok && why) {
+                *why = (wait != WAIT_OBJECT_0)
+                           ? L"the game did not answer in time"
+                           : fmt(L"the client did not load (code %lu)", code);
+            }
+            CloseHandle(th);
+        }
+        VirtualFreeEx(hp, remote, 0, MEM_RELEASE);
+    }
+    CloseHandle(hp);
+
+    if (ok && !ModuleInProcess(pid, L"client.dll")) {
+        ok = false;
+        if (why) *why = L"the client reported success but is not loaded";
+    }
+    return ok;
+}
+
+/* Loads the client into the game through every route we have. Returns true as
+ * soon as one of them lands, and reports the last reason otherwise. */
+static bool InjectClient(DWORD pid, const std::wstring& dll, std::wstring* why) {
+    std::wstring first;
+    if (InjectDll(pid, dll, &first)) return true;
+    if (ModuleInProcess(pid, L"client.dll")) return true;
+
+    std::wstring second;
+    if (InjectDllNative(pid, dll, &second)) return true;
+
+    if (why) *why = second.empty() ? first : (first + L"; " + second);
+    return false;
+}
+
 /* A crashed run used to leave the staged client behind; every start sweeps the
  * folders a previous run could not delete. */
 static void SweepStageDirs() {
@@ -1459,7 +1537,7 @@ static DWORD WINAPI InjectThread(LPVOID param) {
         if (!FindPid(kGames)) break;
         SetStatus(hwnd, L"Injecting the client",
                   fmt(L"Attempt %d of 6 — loading into the game.", attempt));
-        injected = InjectDll(pid, dll, &lastWhy);
+        injected = InjectClient(pid, dll, &lastWhy);
         if (injected) break;
         if (attempt < 6) {
             SetStatus(hwnd, L"Injecting the client",
@@ -2729,8 +2807,18 @@ static int CliMode(int argc, wchar_t** argv) {
         DWORD pid = (DWORD)wcstoul(argv[2], nullptr, 10);
         std::wstring dllPath = argv[3];
         std::wstring why;
-        bool ok = InjectDll(pid, dllPath, &why);
+        bool ok = InjectClient(pid, dllPath, &why);
         std::wstring out = (ok ? L"INJECT=ok " : L"INJECT=failed ") + why + L"\r\n";
+        ConsoleWrite(out.c_str());
+        OutputDebugStringW(out.c_str());
+        return ok ? 0 : 1;
+    }
+    if (cmd == L"--inject-nt" && argc >= 4) {
+        DWORD pid = (DWORD)wcstoul(argv[2], nullptr, 10);
+        std::wstring dllPath = argv[3];
+        std::wstring why;
+        bool ok = InjectDllNative(pid, dllPath, &why);
+        std::wstring out = (ok ? L"INJECTNT=ok " : L"INJECTNT=failed ") + why + L"\r\n";
         ConsoleWrite(out.c_str());
         OutputDebugStringW(out.c_str());
         return ok ? 0 : 1;
