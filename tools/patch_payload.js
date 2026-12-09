@@ -257,8 +257,10 @@ function patchResource(image, id, data, label) {
 const png = fs.readFileSync(pngPath)
 report.push(`resource 207 (loading screen) ${patchResource(buf, 207, png, 'loading screen')}`)
 
-/* the three staff avatars are emptied; the first card keeps its portrait */
+/* the vendor logo splash (shield + wordmark) and the three staff avatars are
+ * emptied; the first card keeps its portrait */
 const blankPng = fs.readFileSync(blankPath)
+report.push(`resource 203 (logo splash) ${patchResource(buf, 203, blankPng, 'logo splash')}`)
 for (const id of [253, 255, 257]) {
   report.push(`resource ${id} (avatar) ${patchResource(buf, id, blankPng, `avatar ${id}`)}`)
 }
