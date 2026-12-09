@@ -1,4 +1,4 @@
-SCHWAPRIV CS2 1.0.3 — SchwaCS2.exe
+SCHWAPRIV CS2 1.0.4 — SchwaCS2.exe
 =================================
 
 TEK DOSYA. Baska hicbir sey gerekmez (menu, enjektor ve ses dosyalari exe'nin
