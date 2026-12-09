@@ -1,7 +1,6 @@
 #include <winver.h>
 
 #define IDR_DLL       100
-#define IDR_INJECTOR  101
 #define IDR_FAILWAV   104
 #define IDR_ONAYWAV   105
 #define IDR_LOGO      106
@@ -13,15 +12,14 @@ IDR_APPICON   ICON      "src\\app.ico"
 IDR_MANIFEST  24        "src\\app.manifest"
 
 IDR_DLL       RCDATA    "payloads\\client.dll"
-IDR_INJECTOR  RCDATA    "payloads\\injector.exe"
 IDR_FAILWAV   RCDATA    "payloads\\fail.wav"
 IDR_ONAYWAV   RCDATA    "payloads\\onay.wav"
 IDR_LOGO      RCDATA    "payloads\\logo.png"
 IDR_REVOKED   RCDATA    "payloads\\revoked.txt"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,1,0
- PRODUCTVERSION 1,0,1,0
+ FILEVERSION 1,0,2,0
+ PRODUCTVERSION 1,0,2,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -34,12 +32,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "SCHWAPRIV"
             VALUE "FileDescription", "SchwaPriv CS2 loader"
-            VALUE "FileVersion", "1.0.1.0"
+            VALUE "FileVersion", "1.0.2.0"
             VALUE "InternalName", "SchwaCS2"
             VALUE "LegalCopyright", "SCHWAPRIV"
             VALUE "OriginalFilename", "SchwaCS2.exe"
             VALUE "ProductName", "SchwaPriv CS2"
-            VALUE "ProductVersion", "1.0.1.0"
+            VALUE "ProductVersion", "1.0.2.0"
         END
     END
     BLOCK "VarFileInfo"

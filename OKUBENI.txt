@@ -1,4 +1,4 @@
-SCHWAPRIV CS2 1.0.1 — SchwaCS2.exe
+SCHWAPRIV CS2 1.0.2 — SchwaCS2.exe
 =================================
 
 TEK DOSYA. Baska hicbir sey gerekmez (menu, enjektor ve ses dosyalari exe'nin
@@ -59,8 +59,12 @@ Gereksinimler
 Ozel modeller (istege bagli)
 ----------------------------
 Menu, ESP, silah/eldiven/ajan gorunumleri kutunun icinde calisir. Ozel
-karakter ve kilif modelleri icin ayri "custom_models" paketi gerekir; paket
-yoksa menu bunu sadece bilgi olarak yazar, diger her sey calisir.
+karakter ve kilif modelleri icin ayri paket gerekir:
+
+   https://schwapriv.cc/products/cs2-internal  ->  "Download custom models"
+
+Indirdikten sonra loader'in gosterdigi klasore cikar. Paket yoksa menu bunu
+sadece bilgi olarak yazar, diger her sey calisir.
 
 Guncelleme
 ----------

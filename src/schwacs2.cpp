@@ -3,8 +3,7 @@
  *
  *  Everything the customer needs is embedded in this one executable:
  *
- *      zeynx.dll               the CS2 internal menu payload
- *      injector.exe            fallback injector for the same client
+ *      schwa.dll               the CS2 internal menu payload
  *      onay.wav / fail.wav     feedback sounds
  *      logo.png                brand mark
  *      revoked.txt             offline revocation list
@@ -81,7 +80,6 @@ using namespace Gdiplus;
 /* ------------------------------------------------------------------ ids -- */
 
 #define IDR_DLL       100
-#define IDR_INJECTOR  101
 #define IDR_FAILWAV   104
 #define IDR_ONAYWAV   105
 #define IDR_LOGO      106
@@ -100,7 +98,7 @@ using namespace Gdiplus;
 /* Security-relevant strings are XOR-encrypted at compile time (obf.h). */
 inline const wchar_t* schwaI_kBaseUrl() { return SCHWA_W(L"https://schwapriv.cc"); }
 inline const wchar_t* schwaI_kProduct() { return SCHWA_W(L"cs2-internal"); }
-inline const wchar_t* schwaI_kVersion() { return SCHWA_W(L"1.0.1"); }
+inline const wchar_t* schwaI_kVersion() { return SCHWA_W(L"1.0.2"); }
 inline const wchar_t* schwaI_kSecret()  { return SCHWA_W(L"SchwaPriv-RobRun-2026-9f3a71c4e8b25d60"); }
 inline const wchar_t* schwaI_kDiscord() { return SCHWA_W(L"@duygularsahte"); }
 
@@ -1548,13 +1546,13 @@ static void LaunchGameWithFlag() {
     }
 }
 
-/* The client keeps its own diagnostics next to the profile (%LOCALAPPDATA%\Zeynx),
+/* The client keeps its own diagnostics next to the profile (%LOCALAPPDATA%\Schwa),
  * so a startup failure that the game swallows can still be seen from here. */
 static std::wstring ClientCrashLog() {
     std::wstring base = AppDataDir();
     size_t slash = base.find_last_of(L'\\');
     if (slash != std::wstring::npos) base = base.substr(0, slash);
-    return base + L"\\Zeynx\\zeynx_crash.log";
+    return base + L"\\Schwa\\schwa_crash.log";
 }
 
 static FILETIME FileStamp(const std::wstring& path) {
@@ -1639,10 +1637,10 @@ static DWORD WINAPI InjectThread(LPVOID param) {
         return 0;
     }
 
-    std::wstring dll, inj;
+    std::wstring dll;
     /* The client keeps the name it was built with, so anything it resolves
      * relative to its own file still works. */
-    if (!ExtractRes(IDR_DLL, g_tempDir, L"zeynx.dll", &dll)) {
+    if (!ExtractRes(IDR_DLL, g_tempDir, L"schwa.dll", &dll)) {
         r.title = L"The client is damaged";
         r.detail = L"Windows blocked the client file. Add the loader folder to your antivirus exclusions and try again.";
         CleanupTemp();
@@ -1727,43 +1725,10 @@ static DWORD WINAPI InjectThread(LPVOID param) {
         return 0;
     }
 
-    /* 5. fallback: the vendor injector, same client, its own panel ------- */
-    if (!ExtractRes(IDR_INJECTOR, g_tempDir, L"injector.exe", &inj)) {
-        r.title = L"Injection failed";
-        r.detail = L"The direct route did not answer (" + lastWhy +
-                   L") and the fallback injector is missing. Reinstall the loader.";
-        ReportInjectionFailure(g_key, "LoadLibrary injection failed and no fallback injector: " + W2A(lastWhy));
-        PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
-        CleanupTemp();
-        return 0;
-    }
-
-    SetStatus(hwnd, L"Starting the injector",
-              L"The direct route did not answer, opening the injector panel instead.");
-    {
-        STARTUPINFOW si{};
-        si.cb = sizeof(si);
-        PROCESS_INFORMATION pi{};
-        std::wstring cmd = L"\"" + inj + L"\"";
-        std::vector<wchar_t> b(cmd.begin(), cmd.end());
-        b.push_back(0);
-        if (CreateProcessW(inj.c_str(), b.data(), nullptr, nullptr, FALSE, 0,
-                           nullptr, g_tempDir.c_str(), &si, &pi)) {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-            r.ok = true;
-            SetStatus(hwnd, L"Press Launch in the injector",
-                      L"The direct route did not answer (" + lastWhy +
-                      L"). Use Launch in the panel that just opened, then INSERT in game.");
-            PostUi(hwnd, WM_APP_VERIFIED, L"", L"");
-            return 1;
-        }
-    }
-
     r.title = L"Injection failed";
     r.detail = L"The client could not be loaded (" + lastWhy +
                L"). Restart the game, wait for the main menu and try again.";
-    ReportInjectionFailure(g_key, "LoadLibrary injection failed and the fallback injector did not start: " + W2A(lastWhy));
+    ReportInjectionFailure(g_key, "Client injection failed: " + W2A(lastWhy));
     PostUi(hwnd, WM_APP_ERROR, r.title, r.detail);
     CleanupTemp();
     return 0;
@@ -1781,7 +1746,7 @@ static const char* kHeartbeatScript = R"PS(param([string]$Hwid = '')
 $ErrorActionPreference = 'SilentlyContinue'
 $url     = 'https://schwapriv.cc/api/heartbeat'
 $product = 'cs2-internal'
-$version = '1.0.1'
+$version = '1.0.2'
 $keyFile = ($product -replace '[-_ ]','') + '_license_key'
 $keyPath = Join-Path $env:LOCALAPPDATA ('SchwaPriv\' + $keyFile)
 $logPath = Join-Path $env:LOCALAPPDATA 'SchwaPriv\heartbeat.log'
