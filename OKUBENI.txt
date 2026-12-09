@@ -1,0 +1,64 @@
+SCHWAPRIV CS2 1.0.0 — SchwaCS2.exe
+=================================
+
+TEK DOSYA. Baska hicbir sey gerekmez (DLL, enjektor ve ses dosyalari exe'nin
+icinde gomulu).
+
+Kullanim
+--------
+1) SchwaCS2.exe'yi sag tik -> "Yonetici olarak calistir".
+   (Yonetici degilse kendisi UAC ister.)
+2) Anahtarini yapistir, "Login & Inject" bas. Anahtar bir sonraki acilista
+   onceden yazili gelir, ama her seferinde yeniden dogrulanir.
+3) Sirasiyla:
+     - anahtar cevrimdisi dogrulanir (imza + son kullanma + iptal listesi)
+     - sunucuya sorulur: https://schwapriv.cc/api/verify
+     - onaylanirsa Counter-Strike 2 kontrol edilir ve menu oyuna yuklenir
+4) Counter-Strike 2 acik olmali ve ana menude bekliyor olmalidir. Oyun kapaliysa
+   loader bunu soyler; oyunu Steam'den acip tekrar "Login & Inject" bas.
+5) Oyun icinde INSERT ile menuyu ac ve kapa.
+6) Menu yuklendikten yaklasik 9 saniye sonra pencere kendini kapatir.
+   Oturum arka planda gizli bir heartbeat ile acik kalir (5 dakikada bir
+   kontrol). Boylece oyun sirasinda loader sureci kalmaz.
+
+Sunucu kararlari
+----------------
+  SUCCESS            -> onay sesi calar, menu yuklenir
+  EXPIRED            -> "EXPIRED" uyarisi + fail sesi, program kapanir
+  HWID_MISMATCH      -> "Schwa Watch You" + fail sesi, kapanir; deneme admin
+                        panelindeki Critical listesine duser
+  REVOKED            -> anahtar iptal edilmis
+  SUSPENDED          -> anahtar askiya alinmis
+  LICENSE_NOT_FOUND  -> anahtar veritabaninda yok; satici bir not biraktiysa
+                        "note:" satirinda sebebi gosterilir
+  Sunucuya ulasilamazsa -> imzali anahtar hala gecerliyse cevrimdisi devam
+                        (suresi dolmussa yine EXPIRED)
+
+HWID
+----
+Her acilista anahtar yeniden dogrulanir ve makineye kilitlenir. Parmak izi
+birden fazla bagimsiz kaynaktan olusur; tek bir donanim degisimi anahtari
+kilitlemez. Baska PC'de denemek "Schwa Watch You" ekranini acar ve panele kayit
+birakir.
+
+Gereksinimler
+-------------
+- Windows 10/11 64-bit
+- Counter-Strike 2 kurulu ve Steam hesabinda oturum acik
+- Oyun kapaliyken hileyi yuklemeyin: once oyunu acin, ana menude bekletin
+
+Guncelleme
+----------
+Her acilista GitHub'daki en son surum kontrol edilir; daha yeni bir surum varsa
+indirilir ve program kendini yeniden baslatir.
+
+Notlar
+------
+- Antivirus (ozellikle Defender) sezgisel yakalayabilir. Klasoru istisnaya ekle.
+- Loader bilesenlerini kendi profil klasorunde gecici bir alt klasore acar,
+  is bitince siler. Kalici kurulum yapmaz, Windows hizmeti birakmaz.
+- Komut satiri:
+     SchwaCS2.exe --hwid
+     SchwaCS2.exe --verify SP-....
+
+Destek: https://schwapriv.cc
