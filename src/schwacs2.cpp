@@ -98,7 +98,7 @@ using namespace Gdiplus;
 /* Security-relevant strings are XOR-encrypted at compile time (obf.h). */
 inline const wchar_t* schwaI_kBaseUrl() { return SCHWA_W(L"https://schwapriv.cc"); }
 inline const wchar_t* schwaI_kProduct() { return SCHWA_W(L"cs2-internal"); }
-inline const wchar_t* schwaI_kVersion() { return SCHWA_W(L"1.0.2"); }
+inline const wchar_t* schwaI_kVersion() { return SCHWA_W(L"1.0.3"); }
 inline const wchar_t* schwaI_kSecret()  { return SCHWA_W(L"SchwaPriv-RobRun-2026-9f3a71c4e8b25d60"); }
 inline const wchar_t* schwaI_kDiscord() { return SCHWA_W(L"@duygularsahte"); }
 

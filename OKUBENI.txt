@@ -1,4 +1,4 @@
-SCHWAPRIV CS2 1.0.2 — SchwaCS2.exe
+SCHWAPRIV CS2 1.0.3 — SchwaCS2.exe
 =================================
 
 TEK DOSYA. Baska hicbir sey gerekmez (menu, enjektor ve ses dosyalari exe'nin
@@ -29,7 +29,8 @@ Loader oyunu Trusted Mode'da gorurse seni bu ekranla uyarir, sessizce
 4) Enjeksiyon oyun penceresi geldikten ve oyun tamamen yuklendikten sonra
    yapilir. Loader en fazla 12 saniye menunun acilmasini izler; menu kendini
    kapatirsa "menu gelmedi" der ve oyunu yeniden baslatmani ister.
-5) Oyun icinde INSERT ile menuyu ac ve kapa.
+5) Oyun icinde INSERT ile menuyu ac ve kapa. END tusu da menuyu kapatir
+   (DELETE de calisir).
 6) Menu yuklendikten yaklasik 9 saniye sonra pencere kendini kapatir.
    Oturum arka planda gizli bir heartbeat ile acik kalir (5 dakikada bir
    kontrol).
@@ -59,12 +60,13 @@ Gereksinimler
 Ozel modeller (istege bagli)
 ----------------------------
 Menu, ESP, silah/eldiven/ajan gorunumleri kutunun icinde calisir. Ozel
-karakter ve kilif modelleri icin ayri paket gerekir:
+karakter, bicak, eldiven ve silah modelleri icin ayri paket gerekir:
 
-   https://schwapriv.cc/products/cs2-internal  ->  "Download custom models"
+   Menu -> Skins -> "custom models" -> "Ozel Model Paketi"
 
-Indirdikten sonra loader'in gosterdigi klasore cikar. Paket yoksa menu bunu
-sadece bilgi olarak yazar, diger her sey calisir.
+Onizlemeyi gorur, istersen "Indir ve kur (526 MB)" bas. Paket SchwaPriv
+sunucusundan indirilip otomatik uygulanir; indirme/kurulum ilerlemesi menude
+gorunur. Kurmazsan diger her sey calisir.
 
 Guncelleme
 ----------
